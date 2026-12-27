@@ -14,63 +14,67 @@ FILES="\
 /my_heytap/etc/permissions/my_heytap_cn_gms_features.xml"
 
 found=false
-need_bind_mount=false
+rm -f "$MODPATH/post-fs-data.sh" "$MODPATH/post-mount.sh" "$MODPATH/mount_list"
+
+add_mount() {
+    echo "$1 $2" >> "$MODPATH/mount_list"
+}
 
 for origin in $FILES; do
     [ ! -e "$origin" ] && continue
     found=true
 
-	case "$origin" in
-		*my_bigball*)
-			target=$MODPATH/oplus_google_cn_gms_features.xml
-			echo "mount -o ro,bind \${0%/*}/oplus_google_cn_gms_features.xml /my_bigball/etc/permissions/oplus_google_cn_gms_features.xml" >> $MODPATH/post-fs-data.sh
-			need_bind_mount=true
-			;;
-		*my_product*)
-			target=$MODPATH/oplus_google_cn_gms_features.xml
-			echo "mount -o ro,bind \${0%/*}/oplus_google_cn_gms_features.xml /my_product/etc/permissions/oplus_google_cn_gms_features.xml" >> $MODPATH/post-fs-data.sh
-			need_bind_mount=true
-			;;
-		*my_heytap*)
-			target=$MODPATH/my_heytap_cn_gms_features.xml
-			echo "mount -o ro,bind \${0%/*}/my_heytap_cn_gms_features.xml /my_heytap/etc/permissions/my_heytap_cn_gms_features.xml" >> $MODPATH/post-fs-data.sh
-			need_bind_mount=true
-			if [ -e /my_heytap/etc/permissions/my_heytap_cn_features.xml ]; then
-				echo "mount -o ro,bind \${0%/*}/my_heytap_cn_features.xml /my_heytap/etc/permissions/my_heytap_cn_features.xml" >> $MODPATH/post-fs-data.sh
-				heytap_cn_features_orgin=/my_heytap/etc/permissions/my_heytap_cn_features.xml
-				heytap_cn_features_target=$MODPATH/my_heytap_cn_features.xml
-			fi
-			;;
-		/odm/*)
-			target=$MODPATH/$(basename $origin)
-			echo "mount -o ro,bind \${0%/*}/$(basename $origin) $origin" >> $MODPATH/post-fs-data.sh
-			need_bind_mount=true
-			;;
-		*system*)
-			target=$MODPATH$origin
-			;;
-		*)
-			target=$MODPATH/system$origin
-			;;
-	esac
+    # 按分区目录存放，KernelSU 元模块才能自动挂载
+    target=$MODPATH$origin
+    add_mount "${origin#/}" "$origin"
 
-    mkdir -p $(dirname $target)
-    cp -f $origin $target
-    sed -i '/cn.google.services/d' $target
-    sed -i '/services_updater/d' $target
+    mkdir -p "$(dirname "$target")"
+    cp -f "$origin" "$target"
+    sed -i '/cn.google.services/d' "$target"
+    sed -i '/services_updater/d' "$target"
     ui_print "modify $origin"
 done
 
-if $need_bind_mount; then
-    sed -i '1i#!/system/bin/sh' $MODPATH/post-fs-data.sh
+origin=/my_heytap/etc/permissions/my_heytap_cn_features.xml
+if [ -e "$origin" ]; then
+    target=$MODPATH$origin
+    add_mount "${origin#/}" "$origin"
+
+    mkdir -p "$(dirname "$target")"
+    cp -f "$origin" "$target"
+    sed -i '/cn.google.services/d' "$target"
+    sed -i '/services_updater/d' "$target"
+    ui_print "modify $origin"
 fi
 
-if [ -e "$heytap_cn_features_orgin" ]; then
-    mkdir -p $(dirname $heytap_cn_features_target)
-    cp -f $heytap_cn_features_orgin $heytap_cn_features_target
-    sed -i '/cn.google.services/d' $heytap_cn_features_target
-    sed -i '/services_updater/d' $heytap_cn_features_target
-    ui_print "modify $heytap_cn_features_orgin"
+if [ -s "$MODPATH/mount_list" ]; then
+    cat > "$MODPATH/post-fs-data.sh" <<'EOF'
+#!/system/bin/sh
+MODDIR=${0%/*}
+
+if [ -e /data/adb/metamodule ] && [ ! -f /data/adb/metamodule/disable ] && [ ! -f /data/adb/metamodule/remove ]; then
+    exit 0
+fi
+
+while read -r src target; do
+    [ -e "$MODDIR/$src" ] || continue
+    [ -e "$target" ] || continue
+    mount -o ro,bind "$MODDIR/$src" "$target"
+done < "$MODDIR/mount_list"
+EOF
+
+    cat > "$MODPATH/post-mount.sh" <<'EOF'
+#!/system/bin/sh
+MODDIR=${0%/*}
+
+while read -r src target; do
+    [ -e "$MODDIR/$src" ] || continue
+    [ -e "$target" ] || continue
+    if grep -q 'cn.google.services' "$target" 2>/dev/null || grep -q 'services_updater' "$target" 2>/dev/null; then
+        mount -o ro,bind "$MODDIR/$src" "$target"
+    fi
+done < "$MODDIR/mount_list"
+EOF
 fi
 
 $found || abort "No suitable permission file found!"

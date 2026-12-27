@@ -27,7 +27,9 @@ Supported file locations:
  ``` 
  以此来实现去除国行 GMS 的限制。
 
- 注意：部分设备上可能同时存在多个配置文件（如小米 8e5 同时在 `/odm` 和 `/product` 分区下各有一个），本模块会自动处理所有匹配的文件。对于独立挂载的分区（如 `/odm`、`/my_bigball` 等），通过 bind mount 方式替换。
+ 注意：部分设备上可能同时存在多个配置文件（如小米 8e5 同时在 `/odm` 和 `/product` 分区下各有一个），本模块会自动处理所有匹配的文件。
+
+ 模块按分区目录存放修改后的文件（如 `system/`、`vendor/`、`product/`、`odm/`、`my_bigball/` 等），以便 KernelSU 元模块自动挂载。`post-fs-data.sh` 检测到已启用的元模块时会跳过手动挂载，交由元模块自动挂载；`post-mount.sh` 会在元模块挂载后检测未被覆盖的文件，并回退到 bind mount 兜底。Magisk / APatch 下没有元模块时，由 `post-fs-data.sh` 手动 bind 挂载。
 
  **注意**：为了开启 `Google Location History` 服务，你可能还需要配合其他模块   
  例如
